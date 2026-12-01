@@ -122,6 +122,12 @@ tr:hover td { background: var(--accent-soft); }
 @keyframes sk { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 
+.login { position: fixed; inset: 0; background: var(--bg); display: grid; place-items: center; z-index: 10; padding: 16px; }
+.login[hidden] { display: none; }
+.login-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; width: min(360px, 100%); display: flex; flex-direction: column; gap: 10px; }
+.login-card input { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; background: var(--bg); color: var(--ink); font: inherit; }
+.login-card button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; }
+.login-err { color: var(--bad); font-size: 13px; margin: 0; min-height: 1em; }
 /* Chat */
 .chat { border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
 .chat-head { padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
@@ -153,6 +159,15 @@ tr:hover td { background: var(--accent-soft); }
 </style>
 </head>
 <body>
+<div class="login" id="login" hidden>
+  <form class="login-card" id="loginForm">
+    <h2>Major Flexmat · Marketing</h2>
+    <label for="pw">Dashboard password</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <p class="login-err" id="loginErr" role="alert"></p>
+    <button type="submit">Open dashboard</button>
+  </form>
+</div>
 <div class="app">
   <main class="main" id="main">
     <header class="topbar">
@@ -243,10 +258,11 @@ tr:hover td { background: var(--accent-soft); }
 const SC_CONNECT = "https://onboard.windsor.ai/?datasource=searchconsole";
 const GA_CONNECT = "https://onboard.windsor.ai/?datasource=googleanalytics4";
 const ADS_CONNECT = "https://onboard.windsor.ai/?datasource=google_ads";
-
+let PASSWORD = "";
+try { PASSWORD = sessionStorage.getItem("dash-pass") || ""; } catch {}
 
 let days = 28;
-let unlocked = true;
+let unlocked = false;
 const charts = {};
 
 /* ---------- helpers ---------- */
@@ -274,8 +290,9 @@ function errText(e) {
 }
 
 async function api(path, body) {
-  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-dashboard-password": PASSWORD }, body: JSON.stringify(body) });
   let data = null; try { data = await res.json(); } catch {}
+  if (res.status === 401) { showLogin("That password didn't work. Try again."); throw { code: "unauthorized", message: "Password required" }; }
   if (!res.ok) throw { code: "http_" + res.status, message: (data && data.error) || `Request failed (${res.status})` };
   return data;
 }
@@ -668,12 +685,31 @@ async function ask(q) {
     }
   } catch (e) {
     history.length = startLen;
-    body.innerHTML = `<p class="err">${"Something went wrong: " + esc(errText(e))}</p>`;
+    body.innerHTML = `<p class="err">${e.code === "unauthorized" ? "Enter the dashboard password, then ask again." : "Something went wrong: " + esc(errText(e))}</p>`;
   } finally {
     busy = false; $("sendBtn").disabled = false;
     $("msgs").scrollTop = $("msgs").scrollHeight;
   }
 }
+
+/* ---------- login ---------- */
+function showLogin(msg) {
+  unlocked = false;
+  try { sessionStorage.removeItem("dash-pass"); } catch {}
+  $("loginErr").textContent = msg || "";
+  $("login").hidden = false;
+  setTimeout(() => $("pw").focus(), 0);
+}
+async function tryUnlock(pw) {
+  PASSWORD = pw;
+  const res = await fetch("/api/data", { method: "POST", headers: { "content-type": "application/json", "x-dashboard-password": pw }, body: "{}" });
+  if (res.status === 401) { showLogin("That password didn't work. Try again."); return; }
+  try { sessionStorage.setItem("dash-pass", pw); } catch {}
+  $("login").hidden = true;
+  unlocked = true;
+  loadAll();
+}
+$("loginForm").addEventListener("submit", (e) => { e.preventDefault(); tryUnlock($("pw").value); });
 
 /* ---------- wiring ---------- */
 document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
@@ -688,7 +724,7 @@ $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey
 $("q").addEventListener("input", (e) => { e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 140) + "px"; });
 document.querySelectorAll(".suggest button").forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
 
-loadAll();
+if (PASSWORD) tryUnlock(PASSWORD); else showLogin();
 </script>
 </body>
 </html>

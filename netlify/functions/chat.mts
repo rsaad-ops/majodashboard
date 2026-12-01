@@ -1,5 +1,6 @@
 import type { Config } from "@netlify/functions"
 import Anthropic from "@anthropic-ai/sdk"
+import { checkPassword } from "../lib/auth.mts"
 
 // One model turn per request. The browser runs the tool loop (calling /api/data),
 // so no single function call comes near the 60-second limit.
@@ -46,6 +47,8 @@ Rules:
 }
 
 export default async (req: Request) => {
+  const denied = checkPassword(req)
+  if (denied) return denied
   let body: any
   try { body = await req.json() } catch { return Response.json({ error: "Request body must be JSON." }, { status: 400 }) }
   const messages = Array.isArray(body?.messages) ? body.messages : null
@@ -71,9 +74,4 @@ export default async (req: Request) => {
   }
 }
 
-export const config: Config = {
-  path: "/api/chat",
-  method: "POST",
-  // Public page: cap chat calls per visitor to limit AI Gateway spend.
-  rateLimit: { action: "rate_limit", aggregateBy: ["ip", "domain"], windowSize: 60, windowLimit: 40 },
-}
+export const config: Config = { path: "/api/chat", method: "POST" }
